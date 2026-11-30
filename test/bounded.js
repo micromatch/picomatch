@@ -242,8 +242,127 @@ describe('bounded backtracking', function() {
     it('should have a near miss answered by the DFA', () => {
       const regex = makeRe('@(+(*a)c|*b)');
       assert.strictEqual(regex.states(), 0);
-      assert.strictEqual(regex.exec('aaaa/'), null);
+      // Long enough that the regex may not answer it, short enough that it could.
+      assert.strictEqual(regex.exec('a'.repeat(20) + '/'), null);
       assert(regex.states() > 1);
+    });
+  });
+
+  describe('names the regex may answer', () => {
+    const bounds = () => require('../lib/bounded/work');
+    const tree = source => require('../lib/bounded/regex-reader').read(source);
+
+    // The characters a backtracking engine compares, counted by one that keeps nothing.
+    const compared = (root, text, lazy) => {
+      const { has } = require('../lib/bounded/charset');
+      let steps = 0;
+      const run = (t, i, then) => {
+        switch (t.type) {
+          case 'chars': steps++; return i < text.length && has(t.set, text.charCodeAt(i)) && then(i + 1);
+          case 'start': return i === 0 && then(i);
+          case 'end': return i === text.length && then(i);
+          case 'look': return run(t.node, i, () => true) !== t.negative && then(i);
+          case 'alt': return t.items.some(item => run(item, i, then));
+          case 'seq': {
+            const from = (n, at) => (n === t.items.length ? then(at) : run(t.items[n], at, next => from(n + 1, next)));
+            return from(0, i);
+          }
+          case 'repeat': {
+            const loop = (count, at) => {
+              const more = () => count < t.max && run(t.node, at, next => (next !== at || count < t.min) && loop(count + 1, next));
+              return count < t.min ? more() : lazy ? then(at) || more() : more() || then(at);
+            };
+            return loop(0, i);
+          }
+          default: return then(i);
+        }
+      };
+      for (let i = 0; i <= text.length; i++) if (run(root, i, () => true)) break;
+      return steps;
+    };
+
+    it('should be bounded by no less than the work they take', () => {
+      const { workBound, WORK_MAX } = bounds();
+      const parts = ['a', '[ab]+', 'b*', 'a?', '(?:a+)+', '(?:a|a)+', '(?:a+b?)*', '(?:a|ab)(?:b|bb)?', '(?:a?b?){3}', '(?!a+b)', '(?!(?:a+)+$)', '(?=(?!a+b)[ab]+b)', '(?:(?!a+b)[ab])+',
+        '(?=a+$)', '(?!a*$)', '(?:(?=b)[ab]|a)*', '(?:(?!b)a?){4}', '(?=a|b)'];
+      let names = [''];
+      for (let length = 0, level = ['']; length < 6; length++) {
+        level = [].concat(...level.map(s => ['a', 'b'].map(c => s + c)));
+        names = names.concat(level);
+      }
+      let checked = 0;
+      let closest = 0;
+      for (const p of parts) {
+        for (const q of parts) {
+          for (const source of [p + q, `^${p}${q}`, `^${p}${q}$`]) {
+            const root = tree(source);
+            const bound = workBound(root);
+            for (const name of names) {
+              const most = bound.of(name);
+              if (most === Infinity) continue;
+              assert(most <= WORK_MAX, source);
+              for (const lazy of [false, true]) {
+                const steps = compared(root, name, lazy);
+                assert(steps <= most, `/${source}/ on ${name}: ${steps} steps, bound ${most}`);
+                closest = Math.max(closest, steps / most);
+                checked++;
+              }
+            }
+          }
+        }
+      }
+      assert(checked > 50000, `only ${checked} checked`);
+      assert(closest > 0.4, `the bound is far above every case: ${closest}`);
+    });
+
+    it('should leave the DFA unused on an ordinary name', () => {
+      const regex = makeRe('**/+(*.)+(spec|test).+(ts|js)?(x)');
+      for (const name of ['src/app/auth.spec.ts', 'packages/core/src/lib/some.service.spec.tsx', 'x.test.js']) {
+        assert.deepStrictEqual(Array.from(regex.exec(name)), [name]);
+      }
+      assert.strictEqual(regex.exec('src/app/auth.ts'), null);
+      assert.strictEqual(regex.states(), 0);
+      assert(regex.rows() > 1);
+    });
+
+    it('should not be the ones with many readings', () => {
+      const { workBound } = bounds();
+      for (const glob of ['@(+(*a)c|*b)', '!(+(*a))', '+(a|*a)']) {
+        const bound = workBound(tree(makeRe(glob).source));
+        assert(bound.of('ab') < Infinity, glob);
+        assert.strictEqual(bound.of('a'.repeat(5000)), Infinity, glob);
+        assert(bound.made() < 40, `${glob}: ${bound.made()} rows`);
+      }
+      // Each part of this one alone is under the limit.
+      assert.strictEqual(workBound(tree(makeRe('!(+(*a))').source)).of('aaaaaaaa'), Infinity);
+    });
+
+    it('should not be looked for in a regex that is not followed', () => {
+      const { workBound } = bounds();
+      // Loops whose body can be empty, then too many sets.
+      for (const source of ['^(?:a*)*$', '^(?:(?!a)b?)+$', '^(?!(?:a*)*$)b$', `^${'[ab]'.repeat(900)}$`]) {
+        assert.strictEqual(workBound(tree(source)), null, source);
+      }
+    });
+
+    it('should not make the table of rows grow without end', () => {
+      const { workBound, ROWS_MAX } = bounds();
+      const bound = workBound(tree(makeRe('*a*b*c*.*a*b*c*.+(*a)').source));
+      let r = 1;
+      for (let i = 0; i < 20000; i++) {
+        let name = '';
+        for (let j = 0; j < 30; j++) {
+          r = (Math.imul(r, 1664525) + 1013904223) >>> 0;
+          name += 'abc.'[r >>> 30];
+        }
+        bound.of(name);
+        assert(bound.rows() <= ROWS_MAX, `${bound.rows()} rows`);
+      }
+      assert(bound.restarts() > 0);
+      // Rows are paid for by the length of the names.
+      assert(bound.made() < 2 * ROWS_MAX + 20000 * 30 / 32, `${bound.made()} rows were made`);
+      for (let i = 0; i < 100; i++) bound.of('b');
+      assert(bound.of('b') < Infinity);
     });
   });
 
