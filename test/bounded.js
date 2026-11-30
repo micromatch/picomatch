@@ -160,6 +160,53 @@ describe('bounded backtracking', function() {
     });
   });
 
+  describe('the contains option', () => {
+    const contains = glob => makeRe(glob, { contains: true });
+
+    it('should count every start the regex is tried from', () => {
+      const { regexLengthLimit } = require('../lib/bounded/backtracking');
+      const limit = regex => regexLengthLimit(regex.source, regex.flags);
+      for (const glob of ['*a', '*.js', '*/*.js']) {
+        assert.strictEqual(limit(makeRe(glob)), Infinity, glob);
+        assert.strictEqual(limit(contains(glob)), 1000, glob);
+      }
+      assert.strictEqual(limit(makeRe('*a*b')), 1000);
+      assert.strictEqual(limit(contains('*a*b')), 99);
+      assert.strictEqual(limit(contains('+(*a)b')), 0);
+    });
+
+    it('should leave a glob without a loop to fail in a plain RegExp', () => {
+      for (const glob of ['abc', 'a?c', 'a/b', '{ab,cd}', 'a'.repeat(40)]) {
+        assert.strictEqual(contains(glob).test, RegExp.prototype.test, glob);
+      }
+    });
+
+    it('should finish on a near miss in every method', () => {
+      const script = 'const re = require(process.argv[1]).makeRe(process.argv[2], { contains: true }), s = "b".repeat(300000);'
+        + 'process.stdout.write(JSON.stringify([re.test(s), re.exec(s), s.match(re), s.search(re), s.replace(re, "") === s, re.exec(s + "a.jsc") !== null]));';
+      for (const glob of ['*a', '*.js', '*a*c']) {
+        const child = spawnSync(process.execPath, ['-e', script, require.resolve('..'), glob], { timeout: 10000, encoding: 'utf8' });
+        assert(!child.error, `${glob} did not finish`);
+        assert.strictEqual(child.stdout, '[false,null,null,-1,true,true]', glob);
+      }
+    });
+
+    it('should give the match of the regex on both sides of the limit', () => {
+      for (const glob of ['*a', '*.js', '*/*.js', '*a*b', 'a*']) {
+        const regex = contains(glob);
+        const plain = new RegExp(regex.source, regex.flags);
+        for (const n of [0, 1, 60, 99, 100, 999, 1001, 1500]) {
+          for (const end of ['', 'a', 'a.js', '/x.js', '\na']) {
+            const name = 'b'.repeat(n) + end;
+            const [mine, theirs] = [regex.exec(name), plain.exec(name)];
+            assert.deepStrictEqual(mine && [mine.index].concat(Array.from(mine)), theirs && [theirs.index].concat(Array.from(theirs)), `${glob} on ${n} letters and ${end}`);
+            assert.strictEqual(regex.test(name), theirs !== null);
+          }
+        }
+      }
+    });
+  });
+
   describe('names that match', () => {
     const strings = (alphabet, max) => {
       let all = [''];
@@ -192,7 +239,8 @@ describe('bounded backtracking', function() {
         for (const options of [{}, { contains: true }, { capture }, { capture, contains: true }, { capture, nocase: true }]) {
           const regex = makeRe(glob, options);
           const plain = new RegExp(regex.source, regex.flags);
-          assert.notStrictEqual(regex.exec, RegExp.prototype.exec, glob);
+          // A search that ends in a loop stops at its first match, so some of these are plain.
+          if (!options.contains) assert.notStrictEqual(regex.exec, RegExp.prototype.exec, glob);
           for (const name of names) {
             const expected = plain.exec(name);
             assert.deepStrictEqual(shape(regex.exec(name)), shape(expected), `${glob} ${JSON.stringify(options)} on ${JSON.stringify(name)}`);
