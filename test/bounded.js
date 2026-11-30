@@ -18,10 +18,13 @@ const finishes = (glob, input, options = {}) => {
   return { timedOut: Boolean(child.error), output: child.stdout };
 };
 
-describe('bounded backtracking', () => {
+describe('bounded backtracking', function() {
+  // Many of these start child processes with deadlines of their own.
+  this.timeout(60000);
+
   describe('regexes that cannot backtrack badly', () => {
     it('should return a plain RegExp', () => {
-      for (const glob of ['*.js', '**/*.js', 'src/**/*.{ts,tsx}', '**/!(*.test|*.spec).{js,ts}', 'a/b/c']) {
+      for (const glob of ['*.js', '**/*.js', 'src/**/*.{ts,tsx}', '!(*.test).js', '!(a|b)', 'a/b/c']) {
         const regex = makeRe(glob);
         assert.strictEqual(Object.getPrototypeOf(regex), RegExp.prototype, glob);
         assert.strictEqual(regex.test, RegExp.prototype.test, glob);
@@ -40,7 +43,11 @@ describe('bounded backtracking', () => {
       ['@(*a)+', 'a'.repeat(40) + '/'],
       ['{*a,b}+', 'a'.repeat(40) + '/'],
       ['*a*a*a*a*b', 'a'.repeat(400) + '/'],
-      ['**/+(*.)+(spec|test).+(ts|js)?(x)', '.a'.repeat(40) + '/']
+      ['**/+(*.)+(spec|test).+(ts|js)?(x)', '.a'.repeat(40) + '/'],
+      ['@(+(*a)c|*b)', 'a'.repeat(40) + '/'],
+      // The slow part is inside a lookahead.
+      ['!(+(*a))', 'a'.repeat(40) + '//'],
+      ['!(+(a|*a))', 'a'.repeat(40) + '//']
     ];
 
     it('should finish on inputs that almost match', () => {
@@ -117,6 +124,126 @@ describe('bounded backtracking', () => {
       assert(!isMatch('aab', '+(*a)'));
       assert(picomatch('**/+(*.)+(spec|test).+(ts|js)?(x)')('src/app/auth.spec.ts'));
       assert(!picomatch('**/+(*.)+(spec|test).+(ts|js)?(x)')('src/app/auth.ts'));
+    });
+  });
+
+  describe('lookaheads', () => {
+    it('should classify what is inside them', () => {
+      const { classify } = require('../lib/bounded/backtracking');
+      const expected = [
+        ['^(?=.)(?!\\.)[^/]*?$', 'linear', 0],
+        ['^(?!(?:a+)+$)[^/]*?$', 'exponential', Infinity],
+        ['^(?!(?!(?:a+)+$)b)c$', 'exponential', Infinity],
+        // A body is never asked for its other matches, so a loop that can already accept is safe,
+        ['^(?!(?:a*)*)c$', 'linear', 0],
+        // unless each turn of it tries another loop that fails.
+        ['^(?=(?:a(?:a*b)?)*)c$', 'polynomial', 1],
+        // Come to once for each turn of the loop before it.
+        ['^[^/]*?(?!a*b)c$', 'polynomial', 1]
+      ];
+      for (const [source, kind, degree] of expected) {
+        const found = classify(source);
+        assert.strictEqual(found.kind, kind, source);
+        if (kind === 'polynomial') assert.strictEqual(found.degree, degree, source);
+      }
+    });
+
+    it('should count the readings of what is inside them', () => {
+      const { classify } = require('../lib/bounded/backtracking');
+      assert(classify('^(?!' + '(?:a)?'.repeat(55) + '$)b$').readings > 16);
+    });
+
+    it('should leave ordinary negated globs a plain RegExp', () => {
+      for (const glob of ['!(foo)', '!(*.test)', '!(*.min).js', '**/!(a|b)/*.js']) {
+        assert.strictEqual(makeRe(glob).test, RegExp.prototype.test, glob);
+      }
+    });
+  });
+
+  describe('names that match', () => {
+    const strings = (alphabet, max) => {
+      let all = [''];
+      for (let length = 0, level = ['']; length < max; length++) {
+        level = [].concat(...level.map(s => alphabet.map(c => s + c)));
+        all = all.concat(level);
+      }
+      return all;
+    };
+    const shape = m => m && { all: Array.from(m), index: m.index, input: m.input, groups: m.groups && Object.assign({}, m.groups) };
+
+    it('should finish in every method', () => {
+      // The regex alone takes exponential time before it comes to the match.
+      const script = 'const pm = require(process.argv[1]);'
+        + 'const glob = process.argv[2], s = "a".repeat(4000) + "b", re = pm.makeRe(glob);'
+        + 'process.stdout.write(JSON.stringify([re.test(s), re.exec(s)[0] === s, s.match(re)[0] === s, s.search(re), s.replace(re, ""), pm.isMatch(s, glob), pm(glob)(s)]));';
+      for (const glob of ['!(+(*a))', '!(+(a|*a))', '@(+(*a)c|*b)', '{+(*a)c,*b}']) {
+        const child = spawnSync(process.execPath, ['-e', script, require.resolve('..'), glob], { timeout: 5000, encoding: 'utf8' });
+        assert(!child.error, `${glob} did not finish`);
+        assert.strictEqual(child.stdout, '[true,true,true,0,"",true,true]', glob);
+      }
+    });
+
+    it('should give the match of the regex alone, groups included', () => {
+      const names = strings(['a', 'b', 'c', '/', '.'], 5);
+      let matched = 0;
+      for (const glob of ['@(+(*a)c|*b)', '{+(*a)c,*b}', '!(+(*a))', '+(*a)', '*(a|*b)c', '+(!(a))', '*(*a)@(b|c)', '**/+(*.)+(a|b)?(c)']) {
+        // A negated extglob has no valid source with the capture option.
+        const capture = !glob.includes('!');
+        for (const options of [{}, { contains: true }, { capture }, { capture, contains: true }, { capture, nocase: true }]) {
+          const regex = makeRe(glob, options);
+          const plain = new RegExp(regex.source, regex.flags);
+          assert.notStrictEqual(regex.exec, RegExp.prototype.exec, glob);
+          for (const name of names) {
+            const expected = plain.exec(name);
+            assert.deepStrictEqual(shape(regex.exec(name)), shape(expected), `${glob} ${JSON.stringify(options)} on ${JSON.stringify(name)}`);
+            if (expected) matched++;
+          }
+        }
+      }
+      assert(matched > 1000, `only ${matched} matches`);
+    });
+
+    it('should try things in the order of the engine', () => {
+      const { matcher } = require('../lib/bounded/groups');
+      // Lazy loops, groups reset by each turn, loops whose body can be empty, lookaheads that
+      // capture, lookaheads come to more than once, and starts past the first.
+      const sources = ['(a*)*b', '(a*?)*b', '(?:(a)|(b)|c)*', '(a?)+?b', '(a|ab)(c|bcd)(d*)', '((a*)*)*b', '(a{0,2})*b',
+        '(?:(a*)(b*))*c', '(?:(?=(a))a|b)+', '^(?:(a+)b|a*)$', '(z)((a+)?(b+)?(c))*', '(?<first>a)|(?<second>b)', '(a*)+$',
+        '(?:(a)|b)*?c', '(?:(?=a*b)a)*b', '(?:(?=(a*)b)a)*b', '(?:(?!a*c)[ab])*', '(?:(?!(?=a*b)a*bc)a)*', '(a*?)(a+?)?$'];
+      const names = strings(['a', 'b', 'c', 'A', 'z'], 5);
+      for (const source of sources) {
+        for (const flags of ['', 'i']) {
+          const plain = new RegExp(source, flags);
+          const match = matcher(source, flags);
+          assert(match, source);
+          for (const name of names) {
+            assert.deepStrictEqual(shape(match(name)), shape(plain.exec(name)), `/${source}/${flags} on ${JSON.stringify(name)}`);
+          }
+        }
+      }
+    });
+
+    it('should take steps in proportion to the name', () => {
+      const script = 'const { matcher } = require(process.argv[1]);'
+        + 'process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(source => {'
+        + 'const match = matcher(source, "");'
+        + 'return [500, 1000, 2000].map(n => { match("a".repeat(n) + "b"); return match.steps(); }); })));';
+      const sources = ['^(?:((?:[^/]*?a)+)c|([^/]*?)b)$', '^(?:(?!(?:(?:a|[^/]*?a)+)$)([^/]*?))$', '^((a*)*)*b$', '^(?:(?=a*b)a)*b$', '^(?:(?!a*c)a)*b$'];
+      const child = spawnSync(process.execPath, ['-e', script, require.resolve('../lib/bounded/groups'), JSON.stringify(sources)], { timeout: 10000, encoding: 'utf8' });
+      assert(!child.error, 'did not finish');
+      const all = JSON.parse(child.stdout);
+      assert.strictEqual(all.length, sources.length);
+      all.forEach((steps, i) => {
+        assert(steps[0] > 500, `${sources[i]}: ${steps.join(', ')} steps`);
+        assert(steps[2] < steps[0] * 6, `${sources[i]}: ${steps.join(', ')} steps`);
+      });
+    });
+
+    it('should have a near miss answered by the DFA', () => {
+      const regex = makeRe('@(+(*a)c|*b)');
+      assert.strictEqual(regex.states(), 0);
+      assert.strictEqual(regex.exec('aaaa/'), null);
+      assert(regex.states() > 1);
     });
   });
 
