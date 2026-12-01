@@ -429,6 +429,27 @@ describe('bounded backtracking', function() {
       }
     });
 
+    it('should finish on slow parts that a separator keeps apart', () => {
+      const part = 'a'.repeat(331);
+      for (const [glob, input] of [
+        ['*a*a/*a*a/*a*a', `${part}/${part}/${part}!`],
+        ['*(a)*(a)c*(b)*(b)c*(a)*(a)', `${part}c${'b'.repeat(331)}c${part}!`],
+        // Short enough for a cubic regex, which this is not.
+        ['*(a)*(a)*(a)*(a)c*(b)*(b)*(b)*(b)c*(a)*(a)*(a)*(a)', `${'a'.repeat(31)}c${'b'.repeat(31)}c${'a'.repeat(31)}!`]
+      ]) {
+        assert.deepStrictEqual(finishes(glob, input), { timedOut: false, output: 'false' }, glob);
+      }
+    });
+
+    it('should compile a glob with a bracket that matches nothing', () => {
+      for (const glob of ['{[^\\w\\W]*a*a,foo}', '@([^\\d\\D]*a*a|foo)', '*([^\\s\\S]+(*a)|foo)']) {
+        assert(isMatch('foo', glob), glob);
+        assert(!isMatch('aaa', glob), glob);
+      }
+      // Nothing gets past the bracket, so the loops after it are no reason not to run the regex.
+      assert.strictEqual(makeRe('[^\\w\\W]+(*a)').test, RegExp.prototype.test);
+    });
+
     it('should leave a glob too deep for the stack to the regex', () => {
       // A chain of optional groups, then groups nested inside each other.
       const chain = makeRe('?(a)'.repeat(3000));
