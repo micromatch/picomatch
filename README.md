@@ -67,6 +67,7 @@ See the [library comparison](#library-comparisons) to other libraries.
   * [Matching special characters as literals](#matching-special-characters-as-literals)
 - [Library Comparisons](#library-comparisons)
 - [Benchmarks](#benchmarks)
+- [Agent skills](#agent-skills)
 - [Philosophies](#philosophies)
 - [About](#about)
   * [Author](#author)
@@ -676,6 +677,21 @@ Performance comparison of picomatch and minimatch.
 
 <br>
 <br>
+
+## Agent skills
+
+This repository ships an agent-skills plugin marketplace (see [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json)) with skills under [`skills/`](skills/) for matching paths, writing globs, and compiling patterns to regular expressions.
+
+Install with any agent that supports that marketplace format. For Codex, enable the `picomatch` plugin from this repo (`.codex-plugin/`). For Claude Code:
+
+```sh
+claude plugin marketplace add micromatch/picomatch
+claude plugin install picomatch@picomatch
+```
+
+<br>
+<br>
+
 
 ## Philosophies
 

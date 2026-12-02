@@ -1,0 +1,19 @@
+{
+  "name": "picomatch",
+  "version": "4.0.7",
+  "description": "Skills for matching paths with picomatch: globs, options, and compiling patterns to regular expressions.",
+  "author": {
+    "name": "Jon Schlinkert",
+    "url": "https://github.com/jonschlinkert"
+  },
+  "homepage": "https://github.com/micromatch/picomatch",
+  "repository": "https://github.com/micromatch/picomatch",
+  "license": "MIT",
+  "keywords": [
+    "picomatch",
+    "glob",
+    "matching",
+    "micromatch",
+    "agent-skills"
+  ]
+}

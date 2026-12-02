@@ -1,0 +1,39 @@
+{
+  "name": "picomatch",
+  "version": "4.0.7",
+  "description": "Skills for matching paths with picomatch: globs, options, and compiling patterns to regular expressions.",
+  "author": {
+    "name": "Jon Schlinkert",
+    "url": "https://github.com/jonschlinkert"
+  },
+  "homepage": "https://github.com/micromatch/picomatch",
+  "repository": "https://github.com/micromatch/picomatch",
+  "license": "MIT",
+  "keywords": [
+    "picomatch",
+    "glob",
+    "matching",
+    "micromatch",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Picomatch",
+    "shortDescription": "Match file paths with picomatch globs",
+    "longDescription": "Use picomatch from Node.js to match strings and file paths against Bash-style globs. Skills cover the matcher API (picomatch, isMatch, ignore), writing correct patterns (*, **, extglobs, braces, negation), and compile/scan helpers (makeRe, parse, scan) for tooling. Picomatch has no dependencies and targets Node.js 12+.",
+    "developerName": "Jon Schlinkert / micromatch",
+    "category": "Coding",
+    "capabilities": [
+      "Instructions",
+      "Read"
+    ],
+    "websiteURL": "https://github.com/micromatch/picomatch",
+    "logo": "./assets/micromatch.png",
+    "brandColor": "#000000",
+    "defaultPrompt": [
+      "Match these paths with picomatch and ignore node_modules and test fixtures.",
+      "Write a picomatch glob that selects TypeScript files under src but not declaration files.",
+      "Compile this glob to a RegExp with picomatch.makeRe and explain the options used."
+    ]
+  }
+}
