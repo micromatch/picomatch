@@ -1,0 +1,22 @@
+{
+  "name": "picomatch",
+  "description": "The Picomatch agent skills for Claude Code",
+  "owner": {
+    "name": "micromatch"
+  },
+  "plugins": [
+    {
+      "name": "picomatch",
+      "displayName": "Picomatch",
+      "source": "./",
+      "description": "Match file paths with picomatch globs, write correct patterns, and compile globs to regular expressions.",
+      "category": "development",
+      "keywords": [
+        "picomatch",
+        "glob",
+        "matching",
+        "micromatch"
+      ]
+    }
+  ]
+}
