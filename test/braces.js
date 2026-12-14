@@ -3,7 +3,7 @@
 const assert = require('assert');
 const fill = require('fill-range');
 const match = require('./support/match');
-const { isMatch } = require('..');
+const { isMatch, makeRe } = require('..');
 
 describe('braces', () => {
   it('should not match with brace patterns when disabled', () => {
@@ -25,6 +25,29 @@ describe('braces', () => {
     assert(isMatch('a {abc} b', 'a {abc} b'));
     assert(isMatch('a {a-b-c} b', 'a {a-b-c} b'));
     assert(isMatch('a {a.c} b', 'a {a.c} b'));
+  });
+
+  it('should keep pipes literal inside single-set braces', () => {
+    assert(makeRe('x{a|b}y').test('x{a|b}y'));
+    assert(!isMatch('xay', 'x{a|b}y'));
+    assert(!isMatch('b}y', 'x{a|b}y'));
+    assert(!isMatch('x{a', 'x{a|b}y'));
+    assert(!isMatch('b}', '{a|b}'));
+    assert(!isMatch('b}z', 'x{a|b}*'));
+    assert(isMatch('x{a|b}z', 'x{a|b}*'));
+    assert(!isMatch('c}dy', 'x{a{b|c}d,e}y'));
+    assert(isMatch('xa{b|c}dy', 'x{a{b|c}d,e}y'));
+    assert(!isMatch('fixture}/a.js', '**/test/**/{helper|fixture}/**/*'));
+    assert(!isMatch('}y', 'x{|}y'));
+    assert(!isMatch('b|c', 'x{a|b}y{b|c}z'));
+  });
+
+  it('should not change pipes in literal braces inside parens or extglobs', () => {
+    assert(isMatch('x{ay', 'x@({a|b})y'));
+    assert(isMatch('xb}y', 'x@({a|b})y'));
+    assert(!isMatch('b}y', '!(x{a|b}y)'));
+    assert(isMatch('{ab}{a', '+({a|b})'));
+    assert(!isMatch('b}', '{@(a)|b}'));
   });
 
   it('should match literal braces when escaped', () => {
