@@ -2,7 +2,8 @@
 
 const assert = require('assert');
 const match = require('./support/match');
-const { isMatch } = require('..');
+const picomatch = require('..');
+const { isMatch } = picomatch;
 
 describe('options', () => {
   describe('options.matchBase', () => {
@@ -30,6 +31,28 @@ describe('options', () => {
       assert(isMatch('x\\y\\acb', 'a?b', { matchBase: true, windows: true }));
       assert(!isMatch('x\\y\\acb', 'a?z', { matchBase: true, windows: true }));
       assert(isMatch('a/b\\c.js', '*.js', { matchBase: true, windows: true }));
+    });
+
+    it('should give the same result on repeated calls with stateful `g`/`y` flags (issue #217)', () => {
+      for (const flags of ['g', 'y', 'gy']) {
+        const matcher = picomatch('*.js', { flags });
+        assert.deepStrictEqual([matcher('foo.js'), matcher('foo.js'), matcher('foo.js')], [true, true, true], flags);
+        assert.deepStrictEqual([matcher('foo.ts'), matcher('foo.ts')], [false, false], flags);
+      }
+    });
+
+    it('should keep ignoring matches on repeated calls with stateful flags (issue #217)', () => {
+      const matcher = picomatch('*', { flags: 'g', ignore: '*.js' });
+      assert.deepStrictEqual([matcher('foo.js'), matcher('foo.js'), matcher('foo.js')], [false, false, false]);
+      assert.deepStrictEqual([matcher('foo.ts'), matcher('foo.ts'), matcher('foo.ts')], [true, true, true]);
+    });
+
+    it('should give the same matchBase and capture results on repeated calls with stateful flags (issue #217)', () => {
+      const matchBase = picomatch('*.js', { flags: 'g', matchBase: true });
+      assert.deepStrictEqual([matchBase('a/foo.js'), matchBase('a/foo.js'), matchBase('a/foo.js')], [true, true, true]);
+
+      const capture = picomatch('*.js', { flags: 'y', capture: true });
+      assert.deepStrictEqual([capture('foo.js'), capture('foo.js'), capture('foo.js')], [true, true, true]);
     });
   });
 
