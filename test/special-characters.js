@@ -661,4 +661,33 @@ describe('special characters', () => {
       assert(!isMatch('my/folder - %1.00', '*/*\\**'));
     });
   });
+
+  describe('quotes', () => {
+    it('should preserve quoted literals when backtracking', () => {
+      assert(isMatch('foo/1', '"foo"/{1..3}'));
+      assert(!isMatch('/1', '"foo"/{1..3}'));
+      assert(isMatch('(foo)/1', '"(foo)"/{1..3}'));
+      assert(!isMatch('/1', '"(foo)"/{1..3}'));
+      assert(isMatch('a/foo/1', 'a/"foo"/{1..3}'));
+      assert(!isMatch('a//1', 'a/"foo"/{1..3}'));
+      assert(isMatch('foo1', '"foo"[[:digit:]]', { posix: true }));
+      assert(!isMatch('1', '"foo"[[:digit:]]', { posix: true }));
+    });
+
+    it('should match wildcards following quoted literals', () => {
+      assert(isMatch('a/foo.js', 'a/"foo"*'));
+      assert(isMatch('a/(foo).js', 'a/"(foo)"*'));
+      assert(isMatch('a/foo.js', 'a/"foo"?js'));
+      assert(isMatch('foo.js', '"foo"?js'));
+    });
+
+    it('should treat globstars adjacent to quoted literals as single stars', () => {
+      assert(isMatch('foo', '"foo"**'));
+      assert(isMatch('foobar', '"foo"**'));
+      assert(!isMatch('bar', '"foo"**'));
+      assert(!isMatch('foo/bar', '"foo"**'));
+      assert(isMatch('barfoo', '**"foo"'));
+      assert(!isMatch('a/b/foo', '**"foo"'));
+    });
+  });
 });
