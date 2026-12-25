@@ -401,6 +401,143 @@ describe('picomatch', () => {
       const state = scan('a/b/*/c', { tokens: true });
       assert.deepStrictEqual(state.parts, ['a', 'b', '*', 'c']);
     });
+
+    it('should populate token values and maxDepth for single-segment and prefixed patterns', () => {
+      const single = scan('*.js', { tokens: true });
+      assert.strictEqual(single.maxDepth, 1);
+      assert.deepStrictEqual(single.tokens, [
+        { value: '*.js', depth: 1, isGlob: true }
+      ]);
+
+      const globstar = scan('**', { tokens: true });
+      assert.strictEqual(globstar.maxDepth, Infinity);
+      assert.deepStrictEqual(globstar.tokens, [
+        { value: '**', depth: Infinity, isGlob: true, isGlobstar: true }
+      ]);
+
+      const dotSlash = scan('./*.js', { tokens: true });
+      assert.strictEqual(dotSlash.maxDepth, 1);
+      assert.deepStrictEqual(dotSlash.tokens, [
+        { value: './', depth: 0, isGlob: false, isPrefix: true },
+        { value: '*.js', depth: 1, isGlob: true }
+      ]);
+
+      const negatedDotSlash = scan('!./*.js', { tokens: true });
+      assert.strictEqual(negatedDotSlash.maxDepth, 1);
+      assert.deepStrictEqual(negatedDotSlash.tokens, [
+        { value: '!./', depth: 0, isGlob: false, negated: true, isPrefix: true },
+        { value: '*.js', depth: 1, isGlob: true }
+      ]);
+
+      const dotSlashNegated = scan('./!foo', { tokens: true });
+      assert.strictEqual(dotSlashNegated.maxDepth, 1);
+      assert.deepStrictEqual(dotSlashNegated.tokens, [
+        { value: './!', depth: 0, isGlob: false, isPrefix: true },
+        { value: 'foo', depth: 1, isGlob: false, negated: true }
+      ]);
+
+      const repeatedDotSlash = scan('././foo', { tokens: true });
+      assert.strictEqual(repeatedDotSlash.maxDepth, 1);
+      assert.deepStrictEqual(repeatedDotSlash.tokens, [
+        { value: './', depth: 0, isGlob: false, isPrefix: true },
+        { value: './', depth: 0, isGlob: false, isPrefix: true },
+        { value: 'foo', depth: 1, isGlob: false }
+      ]);
+    });
+
+    it('should populate token values and maxDepth for leading-slash patterns', () => {
+      const file = scan('/foo', { tokens: true });
+      assert.strictEqual(file.maxDepth, 2);
+      assert.deepStrictEqual(file.tokens, [
+        { value: '', depth: 1, isGlob: false },
+        { value: 'foo', depth: 1, isGlob: false }
+      ]);
+
+      const glob = scan('/*.js', { tokens: true });
+      assert.strictEqual(glob.maxDepth, 2);
+      assert.deepStrictEqual(glob.tokens, [
+        { value: '', depth: 1, isGlob: false },
+        { value: '*.js', depth: 1, isGlob: true }
+      ]);
+
+      const globstar = scan('/**', { tokens: true });
+      assert.strictEqual(globstar.maxDepth, Infinity);
+      assert.deepStrictEqual(globstar.tokens, [
+        { value: '', depth: 1, isGlob: false },
+        { value: '**', depth: Infinity, isGlob: true, isGlobstar: true }
+      ]);
+    });
+
+    it('should not mark the first segment as a prefix when negation has no slash', () => {
+      const negatedPath = scan('!foo/bar', { tokens: true });
+      assert.strictEqual(negatedPath.maxDepth, 2);
+      assert.deepStrictEqual(negatedPath.tokens, [
+        { value: 'foo', depth: 1, isGlob: false, negated: true },
+        { value: 'bar', depth: 1, isGlob: false }
+      ]);
+
+      const negatedGlob = scan('!foo/*.js', { tokens: true });
+      assert.strictEqual(negatedGlob.maxDepth, 2);
+      assert.deepStrictEqual(negatedGlob.tokens, [
+        { value: 'foo', depth: 1, isGlob: false, negated: true },
+        { value: '*.js', depth: 1, isGlob: true }
+      ]);
+
+      const negatedPrefix = scan('!./foo/*.js', { tokens: true });
+      assert.strictEqual(negatedPrefix.maxDepth, 2);
+      assert.deepStrictEqual(negatedPrefix.tokens, [
+        { value: '!./', depth: 0, isGlob: false, negated: true, isPrefix: true },
+        { value: 'foo', depth: 1, isGlob: false },
+        { value: '*.js', depth: 1, isGlob: true }
+      ]);
+    });
+
+    it('should preserve the final token when ending with an escaped or nested separator', () => {
+      const singleEscaped = scan('foo\\/', { tokens: true });
+      assert.strictEqual(singleEscaped.maxDepth, 1);
+      assert.deepStrictEqual(singleEscaped.tokens, [
+        { value: 'foo\\/', depth: 1, isGlob: false, backslashes: true }
+      ]);
+
+      const multiEscapedSlash = scan('a/b\\/', { tokens: true });
+      assert.strictEqual(multiEscapedSlash.maxDepth, 2);
+      assert.deepStrictEqual(multiEscapedSlash.tokens, [
+        { value: 'a', depth: 1, isGlob: false },
+        { value: 'b\\/', depth: 1, isGlob: false, backslashes: true }
+      ]);
+
+      const multiEscapedBackslash = scan('a/b\\\\', { tokens: true });
+      assert.strictEqual(multiEscapedBackslash.maxDepth, 2);
+      assert.deepStrictEqual(multiEscapedBackslash.tokens, [
+        { value: 'a', depth: 1, isGlob: false },
+        { value: 'b\\\\', depth: 1, isGlob: false, backslashes: true }
+      ]);
+
+      const unclosedParenSlash = scan('a/(b/', { tokens: true });
+      assert.strictEqual(unclosedParenSlash.maxDepth, 2);
+      assert.deepStrictEqual(unclosedParenSlash.tokens, [
+        { value: 'a', depth: 1, isGlob: false },
+        { value: '(b/', depth: 1, isGlob: true }
+      ]);
+
+      const empty = scan('', { tokens: true });
+      assert.strictEqual(empty.maxDepth, 0);
+      assert.deepStrictEqual(empty.tokens, [
+        { value: '', depth: 0, isGlob: false }
+      ]);
+
+      const trailingSlash = scan('foo/', { tokens: true });
+      assert.strictEqual(trailingSlash.maxDepth, 1);
+      assert.deepStrictEqual(trailingSlash.tokens, [
+        { value: 'foo', depth: 1, isGlob: false }
+      ]);
+
+      const prefixOnly = scan('./', { tokens: true });
+      assert.strictEqual(prefixOnly.maxDepth, 0);
+      assert.deepStrictEqual(prefixOnly.tokens, [
+        { value: './', depth: 0, isGlob: false, isPrefix: true }
+      ]);
+    });
   });
 
   describe('.base (glob2base test patterns)', () => {
